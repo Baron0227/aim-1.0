@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>排行榜</title>
+<style>
+  body {
+    margin: 0;
+    padding: 0;
+    background: radial-gradient(circle at center, #1e2b3b, #0a0f16);
+    font-family: "Segoe UI", sans-serif;
+    color: #8be8ff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 40px;
+  }
+
+  h1 {
+    font-size: 42px;
+    text-shadow: 0 0 10px #00d7ff;
+    margin-bottom: 20px;
+  }
+
+  /* Loading Spinner */
+  .spinner {
+    border: 6px solid rgba(255, 255, 255, 0.1);
+    border-top: 6px solid #00eaff;
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    animation: spin 1s linear infinite;
+    margin: 20px auto;
+  }
+
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  table {
+    width: 80%;
+    max-width: 600px;
+    border-collapse: collapse;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  th, td {
+    padding: 16px;
+    text-align: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  }
+
+  th {
+    background: rgba(0, 200, 255, 0.2);
+    font-size: 20px;
+  }
+
+  tr:hover {
+    background: rgba(0, 200, 255, 0.15);
+  }
+
+  .back {
+    margin-top: 30px;
+    padding: 12px 28px;
+    background: linear-gradient(90deg, #00eaff, #0088ff);
+    border: none;
+    border-radius: 50px;
+    color: #fff;
+    font-size: 20px;
+    cursor: pointer;
+    box-shadow: 0 0 15px rgba(0, 200, 255, 0.8);
+    transition: 0.25s;
+  }
+
+  .back:hover {
+    transform: scale(1.1);
+  }
+
+  /* 滑入動作 */
+  .fade-row {
+    opacity: 0;
+    transform: translateY(20px);
+    animation: fadeSlide 0.5s forwards ease-out;
+  }
+
+  @keyframes fadeSlide {
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+</style>
+</head>
+<body>
+
+<h1>排行榜</h1>
+
+<div id="loading" class="spinner"></div>
+
+<table id="rankTable" style="display:none;">
+  <thead>
+    <tr>
+      <th>名次</th>
+      <th>玩家</th>
+      <th>分數</th>
+    </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<button class="back" onclick="goBack()">返回</button>
+
+<script>
+// ★ 你的 Google Apps Script API（讀取 + 上傳）
+const API_URL = "YOUR_GOOGLE_SCRIPT_URL";
+
+// ★ 載入排行榜資料
+function loadRanking() {
+  fetch(API_URL)
+    .then(r => r.json())
+    .then(data => {
+      const tbody = document.querySelector("#rankTable tbody");
+      tbody.innerHTML = "";
+
+      // ★ 自動排序（高 → 低）
+      data.sort((a, b) => b.score - a.score);
+
+      data.forEach((player, index) => {
+        const row = document.createElement("tr");
+        row.classList.add("fade-row");
+        row.style.animationDelay = `${index * 0.1}s`;
+        row.innerHTML = `
+          <td>${index + 1}</td>
+          <td>${player.name}</td>
+          <td>${player.score}</td>
+        `;
+        tbody.appendChild(row);
+      });
+
+      // ★ 顯示排行榜、隱藏 loading
+      document.getElementById("loading").style.display = "none";
+      document.getElementById("rankTable").style.display = "table";
+    })
+    .catch(err => {
+      console.error(err);
+      document.querySelector("#rankTable tbody").innerHTML =
+        "<tr><td colspan='3'>讀取失敗</td></tr>";
+    });
+}
+
+// ★ 自動上傳分數 API（遊戲結束時呼叫）
+function uploadScore(name, score) {
+  fetch(API_URL + `?upload=1&name=${encodeURIComponent(name)}&score=${score}`)
+    .then(r => r.text())
+    .then(msg => {
+      console.log("Upload:", msg);
+      // ★ 上傳後自動刷新排行榜
+      loadRanking();
+    })
+    .catch(err => console.error(err));
+}
+
+function goBack() {
+  window.location.href = "index.html";
+}
+
+// ★ 網頁載入後自動讀取排行榜
+document.addEventListener("DOMContentLoaded", loadRanking);
+</script>
+
+</body>
+</html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>第一人稱準心射擊（大球體、隱藏網格、滑鼠左右反置、分數、音效）</title>
+<style>
+  html,body { height:100%; margin:0; background:#000; }
+  canvas { display:block; width:100%; height:100%; }
+  .locked { cursor: none; }
+  #hint {
+    position:fixed; left:50%; transform:translateX(-50%); bottom:30px;
+    color:#fff; font-family:sans-serif; font-size:16px; background:rgba(0,0,0,0.4);
+    padding:8px 12px; border-radius:6px; pointer-events:none;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hint">點擊畫面 → 鎖定滑鼠並開始倒數 (按左鍵)</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+resize();
+
+let W = canvas.width, H = canvas.height;
+let yaw = 0, pitch = 0;
+const MAX_PITCH = Math.PI/2 * 0.9;
+
+let preCount = null, preAnimateStart = 0;
+let gameStarted = false, gameTime = 60, gameTimerId = null;
+let gridSize = 4, cellSize = 120, target = null, pointerLocked = false;
+let score = 0; // 分數
+
+// 載入背景圖片
+const bgImage = new Image();
+bgImage.src = 'background.png';
+
+// 載入射中音效
+const hitSound = new Audio('hit.mp3');
+
+canvas.addEventListener('click', () => {
+  if (document.pointerLockElement !== canvas) canvas.requestPointerLock();
+});
+
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = (document.pointerLockElement === canvas);
+  document.body.classList.toggle('locked', pointerLocked);
+  hint.style.display = pointerLocked ? 'none' : 'block';
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!pointerLocked) return;
+  yaw -= e.movementX * 0.0025; // ← 反置左右
+  pitch -= e.movementY * 0.0025;
+  pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch));
+});
+
+function spawnTarget() {
+  if (!gameStarted) {
+    const margin = Math.min(W,H)*0.06;
+    const maxGridSize = Math.min(W - margin*2, H - margin*2);
+    cellSize = Math.floor(maxGridSize / gridSize);
+    cellSize = Math.floor(cellSize * 2); // 放大 2 倍
+  }
+
+  const gridW = cellSize*gridSize, gridH = cellSize*gridSize;
+  const ox = Math.floor((W-gridW)/2), oy = Math.floor((H-gridH)/2);
+
+  const gx = Math.floor(Math.random()*gridSize);
+  const gy = Math.floor(Math.random()*gridSize);
+  const cx = ox + gx*cellSize + cellSize/2;
+  const cy = oy + gy*cellSize + cellSize/2;
+
+  target = { 
+    gx, gy, x: cx, y: cy, 
+    r: Math.min(Math.floor(cellSize*0.45), cellSize/2 - 4)
+  };
+}
+
+function checkHit(xOff, yOff) {
+  if (!target) return false;
+  const centerX = W/2, centerY = H/2;
+  const tx = target.x + xOff, ty = target.y + yOff;
+  const dx = centerX - tx, dy = centerY - ty;
+  return dx*dx + dy*dy <= target.r*target.r;
+}
+
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+
+  if (!gameStarted && preCount===null) {
+    preCount = 3;
+    preAnimateStart = performance.now();
+    const preInterval = setInterval(()=>{
+      preCount--; preAnimateStart=performance.now();
+      if(preCount<=0){ clearInterval(preInterval); startGame(); }
+    },1000);
+    return;
+  }
+
+  if(gameStarted && pointerLocked){
+    const maxXOff = cellSize*gridSize/2;
+    const maxYOff = cellSize*gridSize/2;
+    const xOff = Math.max(-maxXOff, Math.min(maxXOff, yaw*maxXOff));
+    const yOff = Math.max(-maxYOff, Math.min(maxYOff, pitch*maxYOff));
+    if(checkHit(xOff,yOff)){
+      score++;             // 成功射中加分
+      hitSound.currentTime = 0; // 音效從頭播放
+      hitSound.play();      
+      spawnTarget();       // 生成新球體
+    }
+  }
+});
+
+function startGame(){
+  gameStarted = true; gameTime = 60; score = 0; spawnTarget();
+  if(gameTimerId) clearInterval(gameTimerId);
+  gameTimerId = setInterval(()=>{
+    gameTime--;
+    if(gameTime<=0){ clearInterval(gameTimerId); gameStarted=false; target=null; }
+  },1000);
+}
+
+function draw(){
+  W=canvas.width; H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  // 畫背景圖片
+  if(bgImage.complete){
+    ctx.drawImage(bgImage, 0, 0, W, H);
+  } else {
+    ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  }
+
+  const maxXOff = cellSize*gridSize/2;
+  const maxYOff = cellSize*gridSize/2;
+  const xOff = Math.max(-maxXOff, Math.min(maxXOff, yaw*maxXOff));
+  const yOff = Math.max(-maxYOff, Math.min(maxYOff, pitch*maxYOff));
+
+  // 畫球體
+  if(target && gameStarted){
+    const tx = target.x + xOff, ty = target.y + yOff;
+    ctx.beginPath(); 
+    ctx.fillStyle = '#ff4d4d'; 
+    ctx.arc(tx, ty, target.r, 0, Math.PI*2); 
+    ctx.fill();
+    ctx.beginPath(); 
+    ctx.strokeStyle = 'rgba(255,77,77,0.35)'; 
+    ctx.lineWidth = 2;
+    ctx.arc(tx, ty, target.r+6, 0, Math.PI*2); 
+    ctx.stroke();
+  }
+
+  // 畫準心
+  const cx = W/2, cy = H/2;
+  ctx.strokeStyle='white'; ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.moveTo(cx-14,cy); ctx.lineTo(cx-4,cy);
+  ctx.moveTo(cx+4,cy); ctx.lineTo(cx+14,cy);
+  ctx.moveTo(cx,cy-14); ctx.lineTo(cx,cy-4);
+  ctx.moveTo(cx,cy+4); ctx.lineTo(cx,cy+14); 
+  ctx.stroke();
+  ctx.fillStyle='white'; ctx.fillRect(cx-1,cy-1,2,2);
+
+  // 畫分數
+  ctx.fillStyle='white'; ctx.font='18px sans-serif'; ctx.textAlign='left';
+  ctx.fillText('Score: '+score, 20, 55);
+
+  // 畫時間
+  ctx.fillText('Time: '+String(gameTime).padStart(2,'0'),20,30);
+
+  // 遊戲尚未開始提示
+  if(!gameStarted && preCount===null){
+    ctx.font='20px sans-serif'; ctx.globalAlpha=0.9;
+    ctx.fillText('點擊畫面啟動倒數並鎖定滑鼠（Pointer Lock）',20,80);
+    ctx.globalAlpha=1;
+  }
+
+  // 倒數數字動畫
+  if(preCount!==null && preCount>0){
+    const now = performance.now();
+    const elapsed = now - preAnimateStart;
+    const t = Math.min(1, elapsed / 800);
+    const scale = 1 + (1 - t) * 1.4;
+    const alpha = 1 - t;
+    ctx.save(); ctx.translate(cx,cy); ctx.globalAlpha=alpha;
+    ctx.fillStyle='white'; ctx.font=`${Math.floor(140*scale)}px sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(String(preCount),0,0); ctx.restore(); ctx.globalAlpha=1;
+  }
+
+  // 遊戲結束提示
+  if(!gameStarted && gameTime<=0){
+    ctx.save(); ctx.fillStyle='yellow'; ctx.font='72px sans-serif';
+    ctx.textAlign='center'; ctx.fillText('Game Over',cx,cy-40);
+    ctx.fillStyle='white'; ctx.font='22px sans-serif';
+    ctx.fillText('點擊畫面重新開始',cx,cy+20);
+    ctx.fillText('Final Score: ' + score, cx, cy+60);
+    ctx.restore();
+    preCount=null;
+  }
+
+  requestAnimationFrame(draw);
+}
+
+requestAnimationFrame(draw);
+
+document.addEventListener('keydown', e=>{
+  if(e.key==='r'||e.key==='R'){ gameTime=60; gameStarted=false; preCount=null; target=null; score=0; }
+});
+</script>
+</body>
+</html>
